@@ -1,0 +1,133 @@
+# ──────────────────────────────────────────────────────────────────────────────
+# kubernetes/deployment.yaml
+# Basic K8s manifests for the streaming platform.
+# Assumes GHCR images and a Redis pod/service already provisioned.
+# ──────────────────────────────────────────────────────────────────────────────
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: livestream
+---
+# ── Backend ───────────────────────────────────────────────────────────────────
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: livestream
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: backend }
+  template:
+    metadata:
+      labels: { app: backend }
+    spec:
+      containers:
+        - name: backend
+          image: ghcr.io/YOUR_ORG/YOUR_REPO/backend:latest
+          ports:
+            - containerPort: 3000
+          envFrom:
+            - secretRef: { name: streaming-secrets }
+          env:
+            - name: NODE_ENV
+              value: production
+            - name: HLS_PATH
+              value: /tmp/hls
+          volumeMounts:
+            - name: hls-storage
+              mountPath: /tmp/hls
+          readinessProbe:
+            httpGet: { path: /health, port: 3000 }
+            initialDelaySeconds: 10
+          resources:
+            requests: { cpu: 250m, memory: 256Mi }
+            limits:   { cpu: 500m, memory: 512Mi }
+      volumes:
+        - name: hls-storage
+          persistentVolumeClaim: { claimName: hls-pvc }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: livestream
+spec:
+  selector: { app: backend }
+  ports:
+    - port: 3000
+      targetPort: 3000
+---
+# ── NGINX RTMP ────────────────────────────────────────────────────────────────
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx-rtmp
+  namespace: livestream
+spec:
+  replicas: 1   # RTMP stateful – one ingestion node; use SRS for multi-node
+  selector:
+    matchLabels: { app: nginx-rtmp }
+  template:
+    metadata:
+      labels: { app: nginx-rtmp }
+    spec:
+      containers:
+        - name: nginx-rtmp
+          image: ghcr.io/YOUR_ORG/YOUR_REPO/nginx-rtmp:latest
+          ports:
+            - containerPort: 1935   # RTMP
+            - containerPort: 8080   # HLS
+          volumeMounts:
+            - name: hls-storage
+              mountPath: /tmp/hls
+          resources:
+            requests: { cpu: 500m, memory: 512Mi }
+            limits:   { cpu: "2", memory: 2Gi }
+      volumes:
+        - name: hls-storage
+          persistentVolumeClaim: { claimName: hls-pvc }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nginx-rtmp
+  namespace: livestream
+spec:
+  type: LoadBalancer
+  selector: { app: nginx-rtmp }
+  ports:
+    - name: rtmp
+      port: 1935
+      targetPort: 1935
+    - name: hls
+      port: 8080
+      targetPort: 8080
+---
+# ── Shared HLS PVC ────────────────────────────────────────────────────────────
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: hls-pvc
+  namespace: livestream
+spec:
+  accessModes: [ReadWriteMany]   # requires NFS / CephFS / Azure Files
+  resources:
+    requests:
+      storage: 10Gi
+---
+# ── Secrets (replace values!) ─────────────────────────────────────────────────
+apiVersion: v1
+kind: Secret
+metadata:
+  name: streaming-secrets
+  namespace: livestream
+type: Opaque
+stringData:
+  JWT_SECRET: "CHANGE_ME_STRONG_SECRET"
+  REDIS_HOST: "redis-service"
+  REDIS_PORT: "6379"
+  HLS_HOST:   "nginx-rtmp"
+  HLS_PORT:   "8080"
+  RTMP_HOST:  "nginx-rtmp"
+  RTMP_PORT:  "1935"

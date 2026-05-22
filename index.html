@@ -1,0 +1,784 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StreamForge — Live Streaming Platform</title>
+
+  <!-- hls.js for HLS playback in browsers -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.4.12/hls.min.js"></script>
+
+  <style>
+    /* ── Design tokens ──────────────────────────────────────────────────── */
+    :root {
+      --bg:       #09090b;
+      --surface:  #111113;
+      --card:     #18181b;
+      --border:   #27272a;
+      --accent:   #e11d48;          /* crimson */
+      --accent2:  #fb7185;
+      --text:     #fafafa;
+      --muted:    #71717a;
+      --live:     #22c55e;
+      --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+    }
+
+    /* ── Reset & base ───────────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'DM Sans', system-ui, sans-serif;
+      min-height: 100vh;
+      line-height: 1.6;
+    }
+
+    @import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,500;0,9..40,700;1,9..40,400&family=DM+Mono:wght@400;500&display=swap');
+
+    /* ── Scrollbar ──────────────────────────────────────────────────────── */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: var(--bg); }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+    /* ── Layout ─────────────────────────────────────────────────────────── */
+    header {
+      position: sticky; top: 0; z-index: 100;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 2rem;
+      height: 60px;
+      background: rgba(9,9,11,.85);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .logo {
+      display: flex; align-items: center; gap: .6rem;
+      font-size: 1.1rem; font-weight: 700; letter-spacing: -.02em;
+    }
+    .logo svg { color: var(--accent); }
+    .logo span { color: var(--accent); }
+
+    nav { display: flex; gap: .25rem; }
+    nav button {
+      background: none; border: none; color: var(--muted);
+      padding: .4rem .8rem; border-radius: 6px;
+      cursor: pointer; font-size: .875rem; transition: all .15s;
+    }
+    nav button:hover, nav button.active {
+      background: var(--card); color: var(--text);
+    }
+
+    .header-right { display: flex; align-items: center; gap: .75rem; }
+    #userChip {
+      display: none; align-items: center; gap: .5rem;
+      font-size: .8rem; color: var(--muted);
+      background: var(--card); padding: .3rem .7rem;
+      border-radius: 20px; border: 1px solid var(--border);
+    }
+    #userChip.visible { display: flex; }
+
+    main {
+      max-width: 1280px; margin: 0 auto;
+      padding: 2rem 2rem 4rem;
+    }
+
+    /* ── Page sections ──────────────────────────────────────────────────── */
+    .page { display: none; }
+    .page.active { display: block; }
+
+    /* ── Cards ──────────────────────────────────────────────────────────── */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.5rem;
+    }
+
+    /* ── Auth forms ─────────────────────────────────────────────────────── */
+    #authPage {
+      display: none;
+      min-height: 80vh;
+      align-items: center;
+      justify-content: center;
+    }
+    #authPage.active { display: flex; }
+
+    .auth-box {
+      width: 100%; max-width: 400px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 2rem;
+    }
+    .auth-box h2 { font-size: 1.4rem; margin-bottom: 1.5rem; }
+
+    .tabs { display: flex; gap: .25rem; margin-bottom: 1.5rem; }
+    .tabs button {
+      flex: 1; padding: .6rem;
+      background: none; border: 1px solid var(--border);
+      color: var(--muted); border-radius: 8px;
+      cursor: pointer; font-size: .875rem; transition: all .15s;
+    }
+    .tabs button.active {
+      background: var(--accent); border-color: var(--accent);
+      color: #fff; font-weight: 600;
+    }
+
+    .form-group { margin-bottom: 1rem; }
+    label { display: block; font-size: .8rem; color: var(--muted); margin-bottom: .35rem; }
+    input, textarea {
+      width: 100%; padding: .7rem .9rem;
+      background: var(--bg); border: 1px solid var(--border);
+      color: var(--text); border-radius: 8px;
+      font-size: .9rem; transition: border .15s;
+      font-family: inherit;
+    }
+    input:focus, textarea:focus {
+      outline: none; border-color: var(--accent);
+    }
+
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      gap: .4rem; padding: .65rem 1.25rem;
+      border-radius: 8px; border: none;
+      font-size: .875rem; font-weight: 600;
+      cursor: pointer; transition: all .15s;
+      font-family: inherit;
+    }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-primary:hover { background: #be123c; }
+    .btn-secondary { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
+    .btn-secondary:hover { background: var(--card); }
+    .btn-danger { background: #3f1212; color: #fca5a5; border: 1px solid #7f1d1d; }
+    .btn-danger:hover { background: #7f1d1d; }
+    .btn-full { width: 100%; }
+    .btn:disabled { opacity: .5; cursor: not-allowed; }
+
+    /* ── Dashboard ──────────────────────────────────────────────────────── */
+    .dash-header {
+      display: flex; align-items: flex-start; justify-content: space-between;
+      margin-bottom: 2rem; flex-wrap: wrap; gap: 1rem;
+    }
+    .dash-header h1 { font-size: 1.6rem; font-weight: 700; }
+    .dash-header p  { color: var(--muted); font-size: .9rem; margin-top: .2rem; }
+
+    /* Create stream panel */
+    #createPanel {
+      display: none; background: var(--card);
+      border: 1px solid var(--border); border-radius: 12px;
+      padding: 1.5rem; margin-bottom: 2rem;
+    }
+    #createPanel.open { display: block; }
+    #createPanel h3 { margin-bottom: 1rem; }
+
+    /* Stream grid */
+    .stream-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+      gap: 1.25rem;
+    }
+
+    .stream-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px; overflow: hidden;
+      transition: border-color .2s, transform .2s;
+    }
+    .stream-card:hover { border-color: var(--accent); transform: translateY(-2px); }
+
+    .stream-thumb {
+      width: 100%; aspect-ratio: 16/9;
+      background: linear-gradient(135deg, #1a1a1f 0%, #2a1a2a 100%);
+      display: flex; align-items: center; justify-content: center;
+      position: relative;
+    }
+    .stream-thumb svg { color: var(--muted); opacity: .4; }
+
+    .live-badge {
+      position: absolute; top: .6rem; left: .6rem;
+      background: var(--accent); color: #fff;
+      font-size: .7rem; font-weight: 700; letter-spacing: .05em;
+      padding: .2rem .5rem; border-radius: 4px;
+      display: flex; align-items: center; gap: .3rem;
+    }
+    .live-dot { width: 6px; height: 6px; background: #fff; border-radius: 50%; animation: pulse 1.2s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+
+    .viewer-badge {
+      position: absolute; top: .6rem; right: .6rem;
+      background: rgba(0,0,0,.7); color: var(--text);
+      font-size: .75rem; padding: .2rem .5rem; border-radius: 4px;
+    }
+
+    .stream-info { padding: 1rem; }
+    .stream-info h3 { font-size: .95rem; font-weight: 600; margin-bottom: .3rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .stream-meta { font-size: .78rem; color: var(--muted); margin-bottom: .75rem; }
+
+    .stream-key-row {
+      display: flex; align-items: center; gap: .5rem;
+      background: var(--bg); border: 1px solid var(--border);
+      border-radius: 6px; padding: .4rem .6rem;
+      margin-bottom: .75rem;
+    }
+    .stream-key-row code {
+      flex: 1; font-family: var(--font-mono); font-size: .75rem;
+      color: var(--accent2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .copy-btn {
+      background: none; border: none; cursor: pointer;
+      color: var(--muted); padding: .1rem; transition: color .15s;
+    }
+    .copy-btn:hover { color: var(--text); }
+
+    .stream-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+
+    /* ── Watch / player page ────────────────────────────────────────────── */
+    .player-wrap {
+      background: #000; border-radius: 12px; overflow: hidden;
+      aspect-ratio: 16/9; width: 100%; position: relative;
+    }
+    #videoPlayer { width: 100%; height: 100%; display: block; }
+
+    .player-controls {
+      display: flex; gap: .75rem; align-items: center;
+      margin-top: 1rem; flex-wrap: wrap;
+    }
+    #streamKeyInput { flex: 1; min-width: 200px; }
+
+    .info-row {
+      display: flex; gap: 1rem; margin-top: .75rem;
+      flex-wrap: wrap;
+    }
+    .info-chip {
+      font-size: .8rem; padding: .3rem .7rem;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 6px; color: var(--muted);
+    }
+    .info-chip.live { border-color: var(--live); color: var(--live); }
+    #viewerCountDisplay { color: var(--text); }
+
+    /* ── Active streams list (watch page) ───────────────────────────────── */
+    #liveList {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(200px,1fr));
+      gap: .75rem; margin-top: 1.5rem;
+    }
+    .live-item {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 8px; padding: .75rem; cursor: pointer;
+      transition: border-color .15s;
+    }
+    .live-item:hover { border-color: var(--accent); }
+    .live-item h4 { font-size: .85rem; margin-bottom: .25rem; }
+    .live-item span { font-size: .75rem; color: var(--muted); }
+
+    /* ── Toast ──────────────────────────────────────────────────────────── */
+    #toast {
+      position: fixed; bottom: 2rem; right: 2rem; z-index: 999;
+      background: var(--card); border: 1px solid var(--border);
+      padding: .75rem 1.25rem; border-radius: 10px;
+      font-size: .875rem; box-shadow: 0 8px 32px rgba(0,0,0,.5);
+      transform: translateY(20px); opacity: 0;
+      transition: all .3s; pointer-events: none;
+    }
+    #toast.show { transform: translateY(0); opacity: 1; }
+    #toast.error { border-color: var(--accent); color: #fca5a5; }
+    #toast.success { border-color: var(--live); color: #86efac; }
+
+    /* ── Utility ────────────────────────────────────────────────────────── */
+    .empty-state {
+      text-align: center; padding: 4rem 1rem; color: var(--muted);
+    }
+    .empty-state svg { margin-bottom: 1rem; color: var(--border); }
+    .empty-state h3 { color: var(--text); font-size: 1rem; margin-bottom: .5rem; }
+
+    hr { border: none; border-top: 1px solid var(--border); margin: 1.5rem 0; }
+
+    .docs-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(340px,1fr)); gap: 1rem;
+    }
+    .docs-grid .card h3 { font-size: .95rem; margin-bottom: .75rem; color: var(--accent2); }
+    .docs-grid .card p { font-size: .85rem; color: var(--muted); line-height: 1.7; }
+    pre {
+      background: var(--bg); border: 1px solid var(--border);
+      border-radius: 8px; padding: 1rem; overflow-x: auto;
+      font-family: var(--font-mono); font-size: .78rem;
+      color: var(--accent2); margin-top: .75rem; line-height: 1.6;
+    }
+  </style>
+</head>
+<body>
+
+<!-- ── Header ──────────────────────────────────────────────────────────────── -->
+<header>
+  <div class="logo">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+      <path d="M8 5v14l11-7z"/>
+    </svg>
+    Stream<span>Forge</span>
+  </div>
+
+  <nav>
+    <button class="active" data-page="watchPage">Watch</button>
+    <button data-page="dashPage">Dashboard</button>
+    <button data-page="docsPage">API Docs</button>
+  </nav>
+
+  <div class="header-right">
+    <div id="userChip">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>
+      <span id="userEmail">–</span>
+    </div>
+    <button class="btn btn-secondary" id="authBtn" onclick="showPage('authPage')">Sign In</button>
+    <button class="btn btn-danger" id="logoutBtn" style="display:none" onclick="logout()">Logout</button>
+  </div>
+</header>
+
+<!-- ── Main ────────────────────────────────────────────────────────────────── -->
+<main>
+
+  <!-- ── AUTH PAGE ─────────────────────────────────────────────────────── -->
+  <div class="page" id="authPage">
+    <div class="auth-box">
+      <h2>Welcome back</h2>
+      <div class="tabs">
+        <button class="active" onclick="switchAuth('login',this)">Sign In</button>
+        <button onclick="switchAuth('register',this)">Register</button>
+      </div>
+      <div class="form-group">
+        <label>Email</label>
+        <input type="email" id="authEmail" placeholder="you@example.com" />
+      </div>
+      <div class="form-group">
+        <label>Password</label>
+        <input type="password" id="authPassword" placeholder="••••••••" />
+      </div>
+      <button class="btn btn-primary btn-full" id="authSubmitBtn" onclick="authSubmit()">Sign In</button>
+    </div>
+  </div>
+
+  <!-- ── WATCH PAGE ─────────────────────────────────────────────────────── -->
+  <div class="page active" id="watchPage">
+    <div class="dash-header">
+      <div>
+        <h1>Watch Live</h1>
+        <p>Enter a stream key or pick from the live list below.</p>
+      </div>
+    </div>
+
+    <div class="player-wrap">
+      <video id="videoPlayer" controls playsinline></video>
+    </div>
+
+    <div class="player-controls">
+      <input id="streamKeyInput" placeholder="Stream key…" />
+      <button class="btn btn-primary" onclick="loadStream()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+        Play
+      </button>
+      <button class="btn btn-secondary" onclick="stopStream()">Stop</button>
+    </div>
+
+    <div class="info-row">
+      <div class="info-chip" id="streamStatusChip">Idle</div>
+      <div class="info-chip" id="viewerCountDisplay">– viewers</div>
+    </div>
+
+    <hr />
+    <h2 style="margin-bottom:.75rem;font-size:1rem;">Live Now</h2>
+    <div id="liveList"><p style="color:var(--muted);font-size:.85rem;">No streams live right now.</p></div>
+  </div>
+
+  <!-- ── DASHBOARD PAGE ─────────────────────────────────────────────────── -->
+  <div class="page" id="dashPage">
+    <div class="dash-header">
+      <div>
+        <h1>My Streams</h1>
+        <p>Manage your stream keys and monitor status.</p>
+      </div>
+      <button class="btn btn-primary" onclick="toggleCreatePanel()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M19 11h-6V5h-2v6H5v2h6v6h2v-6h6z"/></svg>
+        New Stream
+      </button>
+    </div>
+
+    <!-- Create stream form -->
+    <div id="createPanel">
+      <h3>Create new stream</h3>
+      <div class="form-group">
+        <label>Title</label>
+        <input id="newStreamTitle" placeholder="My awesome stream" />
+      </div>
+      <div class="form-group">
+        <label>Description (optional)</label>
+        <input id="newStreamDesc" placeholder="What are you streaming today?" />
+      </div>
+      <div style="display:flex;gap:.75rem;margin-top:.5rem">
+        <button class="btn btn-primary" onclick="createStream()">Create</button>
+        <button class="btn btn-secondary" onclick="toggleCreatePanel()">Cancel</button>
+      </div>
+    </div>
+
+    <div class="stream-grid" id="myStreamGrid">
+      <div class="empty-state">
+        <svg width="48" height="48" viewBox="0 0 24 24" fill="currentColor"><path d="M21 3H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H3V5h18v14zM8 15l5-3-5-3v6z"/></svg>
+        <h3>No streams yet</h3>
+        <p>Sign in and create your first stream above.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── DOCS PAGE ──────────────────────────────────────────────────────── -->
+  <div class="page" id="docsPage">
+    <div class="dash-header">
+      <div><h1>API Reference</h1><p>REST endpoints + OBS setup guide.</p></div>
+    </div>
+    <div class="docs-grid">
+      <div class="card">
+        <h3>POST /api/v1/auth/register</h3>
+        <p>Register a new user account.</p>
+        <pre>curl -X POST http://localhost:3000/api/v1/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"email":"you@example.com","password":"secret123"}'</pre>
+      </div>
+      <div class="card">
+        <h3>POST /api/v1/auth/login</h3>
+        <p>Login and receive a JWT token.</p>
+        <pre>curl -X POST http://localhost:3000/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"you@example.com","password":"secret123"}'</pre>
+      </div>
+      <div class="card">
+        <h3>POST /api/v1/streams</h3>
+        <p>Create a new stream and receive your RTMP URL and HLS playback URL.</p>
+        <pre>curl -X POST http://localhost:3000/api/v1/streams \
+  -H "Authorization: Bearer &lt;token&gt;" \
+  -H "Content-Type: application/json" \
+  -d '{"title":"My stream","description":"..."}'</pre>
+      </div>
+      <div class="card">
+        <h3>GET /api/v1/streams/active</h3>
+        <p>List all currently live streams. Public endpoint.</p>
+        <pre>curl http://localhost:3000/api/v1/streams/active</pre>
+      </div>
+      <div class="card">
+        <h3>GET /api/v1/streams/:key</h3>
+        <p>Get stream status, viewer count, HLS URL.</p>
+        <pre>curl http://localhost:3000/api/v1/streams/&lt;streamKey&gt;</pre>
+      </div>
+      <div class="card">
+        <h3>OBS Studio Setup</h3>
+        <p>Open OBS → Settings → Stream</p>
+        <pre>Service:    Custom
+Server:     rtmp://localhost:1935/live
+Stream Key: &lt;your stream key from dashboard&gt;</pre>
+        <p style="margin-top:.75rem;font-size:.8rem;color:var(--muted)">Click Start Streaming in OBS to go live.</p>
+      </div>
+      <div class="card">
+        <h3>WebSocket — Viewer Counts</h3>
+        <p>Connect to the WS endpoint to receive real-time viewer count updates.</p>
+        <pre>const ws = new WebSocket(
+  'ws://localhost:3000/ws?streamKey=&lt;key&gt;'
+);
+ws.onmessage = (e) => {
+  const { type, count } = JSON.parse(e.data);
+  if (type === 'viewerCount') console.log(count);
+};</pre>
+      </div>
+      <div class="card">
+        <h3>HLS Playback URL</h3>
+        <p>Pass this URL to any HLS player (hls.js, Video.js, VLC).</p>
+        <pre>http://localhost:8080/hls/&lt;streamKey&gt;/index.m3u8</pre>
+        <p style="margin-top:.75rem;font-size:.8rem;color:var(--muted)">ABR variants: 720p.m3u8 · 480p.m3u8 · 360p.m3u8</p>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<!-- ── Toast ─────────────────────────────────────────────────────────────── -->
+<div id="toast"></div>
+
+<script>
+/* ─────────────────────────────────────────────────────────────────────────────
+   StreamForge frontend app
+   Talks to: Express API on /api/v1  |  WebSocket on /ws
+───────────────────────────────────────────────────────────────────────────── */
+
+const API  = '/api/v1';
+let token  = localStorage.getItem('sf_token') || '';
+let authMode = 'login';
+let hlsInstance = null;
+let wsConn = null;
+
+// ── Page routing ─────────────────────────────────────────────────────────────
+function showPage(id) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  document.querySelectorAll('nav button').forEach(b => {
+    b.classList.toggle('active', b.dataset.page === id);
+  });
+  if (id === 'dashPage') loadMyStreams();
+  if (id === 'watchPage') loadActiveStreams();
+}
+
+document.querySelectorAll('nav button[data-page]').forEach(btn => {
+  btn.addEventListener('click', () => showPage(btn.dataset.page));
+});
+
+// ── Auth state ────────────────────────────────────────────────────────────────
+function applyAuthState() {
+  const loggedIn = !!token;
+  document.getElementById('authBtn').style.display    = loggedIn ? 'none' : '';
+  document.getElementById('logoutBtn').style.display  = loggedIn ? '' : 'none';
+  document.getElementById('userChip').classList.toggle('visible', loggedIn);
+  if (loggedIn) fetchMe();
+}
+
+async function fetchMe() {
+  try {
+    const r = await api('GET', '/auth/me');
+    document.getElementById('userEmail').textContent = r.user.email;
+  } catch {}
+}
+
+function switchAuth(mode, btn) {
+  authMode = mode;
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('authSubmitBtn').textContent = mode === 'login' ? 'Sign In' : 'Create Account';
+}
+
+async function authSubmit() {
+  const email    = document.getElementById('authEmail').value.trim();
+  const password = document.getElementById('authPassword').value;
+  try {
+    const r = await api('POST', `/auth/${authMode}`, { email, password });
+    token = r.token;
+    localStorage.setItem('sf_token', token);
+    applyAuthState();
+    toast('Signed in successfully', 'success');
+    showPage('dashPage');
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+}
+
+function logout() {
+  token = '';
+  localStorage.removeItem('sf_token');
+  applyAuthState();
+  showPage('watchPage');
+  toast('Logged out');
+}
+
+// ── Stream management ─────────────────────────────────────────────────────────
+async function loadMyStreams() {
+  if (!token) {
+    document.getElementById('myStreamGrid').innerHTML = `
+      <div class="empty-state">
+        <h3>Sign in to manage streams</h3>
+        <p><button class="btn btn-primary" onclick="showPage('authPage')">Sign In</button></p>
+      </div>`;
+    return;
+  }
+  try {
+    const r = await api('GET', '/streams');
+    renderMyStreams(r.streams);
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+function renderMyStreams(streams) {
+  const grid = document.getElementById('myStreamGrid');
+  if (!streams.length) {
+    grid.innerHTML = `<div class="empty-state">
+      <svg width="48" height="48" viewBox="0 0 24 24" fill="currentColor"><path d="M21 3H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H3V5h18v14zM8 15l5-3-5-3v6z"/></svg>
+      <h3>No streams yet</h3><p>Create one above.</p></div>`;
+    return;
+  }
+  grid.innerHTML = streams.map(s => `
+    <div class="stream-card">
+      <div class="stream-thumb">
+        <svg width="36" height="36" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+        ${s.status === 'live' ? `<div class="live-badge"><div class="live-dot"></div>LIVE</div>
+          <div class="viewer-badge">${s.viewerCount} viewers</div>` : ''}
+      </div>
+      <div class="stream-info">
+        <h3 title="${esc(s.title)}">${esc(s.title)}</h3>
+        <div class="stream-meta">${s.status === 'live' ? '🟢 Live' : '⚫ Offline'} · ${s.createdAt.slice(0,10)}</div>
+        <div class="stream-key-row">
+          <code id="key-${s.streamKey}">${s.streamKey.slice(0,24)}…</code>
+          <button class="copy-btn" onclick="copyKey('${s.streamKey}')" title="Copy key">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/>
+            </svg>
+          </button>
+        </div>
+        <div class="stream-actions">
+          <button class="btn btn-secondary" style="font-size:.78rem;padding:.4rem .8rem"
+            onclick="watchStream('${s.streamKey}')">Watch</button>
+          <button class="btn btn-danger" style="font-size:.78rem;padding:.4rem .8rem"
+            onclick="deleteStream('${s.streamKey}')">Delete</button>
+        </div>
+      </div>
+    </div>`).join('');
+}
+
+function toggleCreatePanel() {
+  document.getElementById('createPanel').classList.toggle('open');
+}
+
+async function createStream() {
+  const title = document.getElementById('newStreamTitle').value.trim();
+  const description = document.getElementById('newStreamDesc').value.trim();
+  if (!title) { toast('Title is required', 'error'); return; }
+  try {
+    const r = await api('POST', '/streams', { title, description });
+    toast(`Stream created! Key copied.`, 'success');
+    copyToClipboard(r.stream.streamKey);
+    toggleCreatePanel();
+    loadMyStreams();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function deleteStream(key) {
+  if (!confirm('Delete this stream?')) return;
+  try {
+    await api('DELETE', `/streams/${key}`);
+    toast('Stream deleted', 'success');
+    loadMyStreams();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+// ── Watch / player ────────────────────────────────────────────────────────────
+async function loadActiveStreams() {
+  try {
+    const r = await api('GET', '/streams/active');
+    const el = document.getElementById('liveList');
+    if (!r.streams.length) {
+      el.innerHTML = '<p style="color:var(--muted);font-size:.85rem;">No streams live right now.</p>';
+      return;
+    }
+    el.innerHTML = r.streams.map(s => `
+      <div class="live-item" onclick="watchStream('${s.streamKey}')">
+        <div class="live-badge" style="position:static;display:inline-flex;margin-bottom:.4rem">
+          <div class="live-dot"></div>LIVE
+        </div>
+        <h4>${esc(s.title)}</h4>
+        <span>${s.viewerCount} viewers</span>
+      </div>`).join('');
+  } catch {}
+}
+
+function watchStream(key) {
+  showPage('watchPage');
+  document.getElementById('streamKeyInput').value = key;
+  loadStream();
+}
+
+function loadStream() {
+  const key = document.getElementById('streamKeyInput').value.trim();
+  if (!key) { toast('Enter a stream key', 'error'); return; }
+
+  stopStream();
+  const hlsUrl = `http://localhost:8080/hls/${key}/index.m3u8`;
+  const video = document.getElementById('videoPlayer');
+  document.getElementById('streamStatusChip').textContent = 'Connecting…';
+  document.getElementById('streamStatusChip').className = 'info-chip';
+
+  if (Hls.isSupported()) {
+    hlsInstance = new Hls({ lowLatencyMode: true });
+    hlsInstance.loadSource(hlsUrl);
+    hlsInstance.attachMedia(video);
+    hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
+      video.play();
+      setStatus('live');
+    });
+    hlsInstance.on(Hls.Events.ERROR, (_, data) => {
+      if (data.fatal) setStatus('error');
+    });
+  } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+    video.src = hlsUrl;
+    video.play();
+    setStatus('live');
+  } else {
+    toast('HLS not supported in this browser', 'error');
+    return;
+  }
+
+  // WebSocket for viewer count
+  connectWs(key);
+}
+
+function stopStream() {
+  if (hlsInstance) { hlsInstance.destroy(); hlsInstance = null; }
+  if (wsConn) { wsConn.close(); wsConn = null; }
+  document.getElementById('videoPlayer').src = '';
+  document.getElementById('streamStatusChip').textContent = 'Idle';
+  document.getElementById('streamStatusChip').className = 'info-chip';
+  document.getElementById('viewerCountDisplay').textContent = '– viewers';
+}
+
+function connectWs(key) {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  wsConn = new WebSocket(`${proto}://${location.host}/ws?streamKey=${key}`);
+  wsConn.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    if (msg.type === 'viewerCount') {
+      document.getElementById('viewerCountDisplay').textContent = `${msg.count} viewer${msg.count !== 1 ? 's' : ''}`;
+    }
+  };
+}
+
+function setStatus(s) {
+  const el = document.getElementById('streamStatusChip');
+  el.textContent = s === 'live' ? 'Live' : s === 'error' ? 'Error' : 'Idle';
+  el.className = `info-chip${s === 'live' ? ' live' : ''}`;
+}
+
+// ── Utilities ─────────────────────────────────────────────────────────────────
+async function api(method, path, body) {
+  const opts = {
+    method,
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+  };
+  if (body) opts.body = JSON.stringify(body);
+  const r = await fetch(`${API}${path}`, opts);
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error || 'Request failed');
+  return data;
+}
+
+function copyKey(key) {
+  copyToClipboard(key);
+  toast('Stream key copied!', 'success');
+}
+
+function copyToClipboard(text) {
+  navigator.clipboard?.writeText(text).catch(() => {
+    const ta = document.createElement('textarea');
+    ta.value = text; document.body.appendChild(ta);
+    ta.select(); document.execCommand('copy');
+    document.body.removeChild(ta);
+  });
+}
+
+function esc(str) {
+  return String(str).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+
+let toastTimer;
+function toast(msg, type = '') {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = `${type ? type : ''} show`;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 3000);
+}
+
+// ── Boot ──────────────────────────────────────────────────────────────────────
+applyAuthState();
+loadActiveStreams();
+</script>
+</body>
+</html>
